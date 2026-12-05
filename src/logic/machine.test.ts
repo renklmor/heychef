@@ -1,10 +1,11 @@
 // Tests gegen docs/plan/system-plan.md, Abschnitt 3 (Tabelle 3.4, Uhr 3.5, Hinweise 3.6, Punkte #n aus 3.7).
 import { describe as group, it, expect } from 'vitest';
 import {
-  reduce, initialState, describe, hints, stepSpeech, STEP_COUNT, HINT_TEXT, RECIPE,
+  reduce, initialState, describe, hints, stepSpeech, nextTick, STEP_COUNT, HINT_TEXT, RECIPE,
   type State, type MachineEvent, type Intent, type Mode,
 } from './machine.ts';
-import { UNDO_MS, GUIDE_WAIT_MS, PROCESS_MS, READ_MS_PER_CHAR, TIME_FACTOR } from '../config.ts';
+import { addRecipe, catalog, validateRecipe, type Recipe } from './recipe.ts';
+import { UNDO_MS, GUIDE_WAIT_MS, PROCESS_MS, READ_MS_PER_CHAR, TIME_FACTOR, TIMER_MAX_MIN, TIMER_MAX_COUNT } from '../config.ts';
 
 let clock = 1_000_000;
 const T = () => (clock += 100);
@@ -556,8 +557,8 @@ group('Review-Ergänzungen: pending, Uhr, Fenster, hints', () => {
     expect(run(cancelled(3), voice('START')).undo).toBeNull();
   });
   it('hints(): Inhalt je Zustand (Plan 3.6)', () => {
-    expect(hints(initialState(), 0)).toEqual(['start', 'führ mich', 'wie viel Kokosmilch?']);
-    expect(hints(self(3), 0)).toEqual(['weiter', 'zurück', 'wiederholen', 'führ mich']);
+    expect(hints(initialState(), 0)).toEqual(['start', 'automatisch', 'wie viel Kokosmilch?']);
+    expect(hints(self(3), 0)).toEqual(['weiter', 'zurück', 'wiederholen', 'automatisch']);
     expect(hints(guided(3, 'working', 9e12), 0)).toEqual(['weiter', 'wiederholen', 'pause', 'selbst steuern']);
     expect(hints(clarifyAt(self(6)), 0)).toEqual(['Kokosmilch', 'Zwiebel', 'rote Peperoni', 'nein']);
     expect(hints(paused(self(3)), 0)).toEqual(['fortsetzen', 'wiederholen', 'wie viel …?', 'beenden']);
@@ -569,7 +570,7 @@ group('Review-Ergänzungen: pending, Uhr, Fenster, hints', () => {
   });
   it('UNKNOWN-Fehlertext nutzt die Hinweise des Zustands', () => {
     expect(run(paused(self(3)), inp('UNKNOWN')).feedback?.text).toContain('«fortsetzen» oder «wiederholen»');
-    expect(run(initialState(), inp('UNKNOWN')).feedback?.text).toContain('«start» oder «führ mich»');
+    expect(run(initialState(), inp('UNKNOWN')).feedback?.text).toContain('«start» oder «automatisch»');
   });
 });
 
@@ -581,5 +582,163 @@ group('Rezeptdaten', () => {
     expect(ids).toEqual(expect.arrayContaining(['kokosmilch', 'currypaste']));
     for (const s of RECIPE.steps) for (const id of s.ingredients) expect(ids).toContain(id);
     for (const id of RECIPE.clarifyFallback) expect(ids).toContain(id);
+  });
+});
+
+// ---------- Erweiterung v3: Zutatenliste, Timer, Rezeptauswahl (Plan 3.4, Zeilen «v3») ----------
+const SUPPE = validateRecipe({
+  title: 'Testsuppe', servings: 2,
+  ingredients: [{ name: 'Wasser', amount: 1, unit: 'l' }, { name: 'Salz', amount: null, unit: '' }],
+  steps: [{ text: 'Wasser kochen.', durationSec: 60, ingredients: ['wasser'] }, { text: 'Salzen.', durationSec: 10, ingredients: ['salz'] }],
+}, 'testsuppe') as Recipe;
+addRecipe(SUPPE);
+const NO_CHOOSE: State[] = [self(3), guided(3, 'working', 9e12), proposing(3), paused(self(3))];
+
+group('v3 Zutatenliste (INGREDIENTS / CLOSE)', () => {
+  it('öffnet die Liste, Modus bleibt; im Schritt werden dessen Zutaten gesprochen', () => {
+    const r = run(self(6), inp('INGREDIENTS'));
+    expect(r.list).toBe(true);
+    expect(d(r)).toBe('self(6)');
+    expect(r.say?.text).toBe('Für Schritt 6 brauchst du 400 ml Kokosmilch, 1 Stück Zwiebel und 1 Stück rote Peperoni.');
+    expect(run(initialState(), inp('INGREDIENTS')).say?.text).toMatch(/^Du brauchst 400 ml Kokosmilch, .* und 1 Handvoll Thai-Basilikum\.$/);
+  });
+  it('CLOSE schliesst; ohne offene Liste abgelehnt', () => {
+    expect(run(self(2), inp('INGREDIENTS'), inp('CLOSE')).list).toBe(false);
+    unchanged(self(2), inp('CLOSE'));
+  });
+  it('bleibt bei Menge/Wiederholen offen, schliesst bei Modusänderung', () => {
+    const open = run(self(2), inp('INGREDIENTS'));
+    expect(run(open, inp('QUANTITY', 'zwiebel')).list).toBe(true);
+    expect(run(open, inp('REPEAT')).list).toBe(true);
+    expect(run(open, inp('NEXT')).list).toBe(false);
+  });
+  it('in Rückfragen = Frage', () => {
+    asks(confirmAt(self(3)), inp('INGREDIENTS'), CONFIRM_Q);
+    asks(confirmAt(self(3)), inp('TIMER'), CONFIRM_Q);
+  });
+});
+
+group('v3 Timer (mehrere gleichzeitig)', () => {
+  it('Timer n Minuten: läuft unabhängig vom Modus, auch in Pause', () => {
+    const r = run(self(2), inp('TIMER', 10, 1000));
+    expect(r.timers).toEqual([{ no: 1, until: 1000 + 600_000, label: 'von 10 Minuten' }]);
+    expect(r.say?.text).toBe('Timer 1 gestellt: 10 Minuten.');
+    const p = run(r, inp('PAUSE', undefined, 2000), inp('NEXT', undefined, 3000));
+    expect(p.timers[0].until).toBe(601_000);
+  });
+  it('mehrere Timer: je eigene Nummer, freie Nummer wird wiederverwendet, höchstens TIMER_MAX_COUNT', () => {
+    const r = run(self(6), inp('TIMER', 10, 0), inp('TIMER', undefined, 0), inp('TIMER', 3, 0));
+    expect(r.timers.map((t) => [t.no, t.label])).toEqual([[1, 'von 10 Minuten'], [2, 'für Schritt 6'], [3, 'von 3 Minuten']]);
+    const gap = run(r, inp('TIMER_STOP', 2), inp('TIMER', 7, 0));
+    expect(gap.timers.map((t) => t.no)).toEqual([1, 2, 3]);
+    expect(gap.timers[1].label).toBe('von 7 Minuten');
+    const full = run(r, inp('TIMER', 1), inp('TIMER', 2));
+    expect(full.timers).toHaveLength(TIMER_MAX_COUNT);
+    const over = run(full, inp('TIMER', 20));
+    expect(over.timers).toBe(full.timers);
+    expect(over.say?.text).toContain(`schon ${TIMER_MAX_COUNT} Timer`);
+  });
+  it('gleicher Timer nochmals = neu starten statt doppelt', () => {
+    const r = run(self(6), inp('TIMER', undefined, 0), inp('TIMER', undefined, 5000));
+    expect(r.timers).toEqual([{ no: 1, until: 5000 + 600 * 1000 * TIME_FACTOR, label: 'für Schritt 6' }]);
+    expect(r.say?.text).toBe('Timer 1 neu gestartet: 1 Minute.');
+  });
+  it('ohne Minuten = Dauer des aktuellen Schritts (mit TIME_FACTOR); ausserhalb eines Schritts abgelehnt', () => {
+    expect(run(self(6), inp('TIMER', undefined, 0)).timers).toEqual([{ no: 1, until: 600 * 1000 * TIME_FACTOR, label: 'für Schritt 6' }]);
+    const r = run(initialState(), inp('TIMER'));
+    expect(r.timers).toEqual([]);
+    expect(r.feedback?.kind).toBe('info');
+  });
+  it('ungültige Minuten abgelehnt', () => {
+    for (const k of [0, TIMER_MAX_MIN + 1, 2.5]) unchanged(self(2), inp('TIMER', k));
+  });
+  it('TICK: nur abgelaufene Timer klingeln, die anderen laufen weiter; gleichzeitige in einer Meldung', () => {
+    const r = run(self(2), inp('TIMER', 1, 0), inp('TIMER', 2, 0));
+    expect(nextTick(r)).toBe(60_000);
+    expect(run(r, { type: 'TICK', at: 59_999 }).timers).toHaveLength(2);
+    const a = run(r, { type: 'TICK', at: 60_000 });
+    expect(a.timers.map((t) => t.no)).toEqual([2]);
+    expect(a.feedback?.kind).toBe('alarm');
+    expect(a.say?.text).toBe('Der Timer 1 von 1 Minute ist abgelaufen!');
+    expect(d(a)).toBe('self(2)');
+    expect(nextTick(a)).toBe(120_000);
+    const both = run(r, { type: 'TICK', at: 120_000 });
+    expect(both.timers).toEqual([]);
+    expect(both.say?.text).toBe('Der Timer 1 von 1 Minute ist abgelaufen! Der Timer 2 von 2 Minuten ist abgelaufen!');
+  });
+  it('nextTick: frühester Zeitpunkt aus Führungsmodus und Timern', () => {
+    expect(nextTick(guided(2, 'working', 5000))).toBe(5000);
+    expect(nextTick(run(guided(2, 'working', 9e12), inp('TIMER', 2, 0), inp('TIMER', 1, 0)))).toBe(60_000);
+    expect(nextTick(self(2))).toBeNull();
+  });
+  it('TIMER_LEFT nennt alle; TIMER_STOP mit Nummer, «alle», ohne Nummer nur bei einem Timer', () => {
+    const one = run(self(2), inp('TIMER', 5, 0));
+    expect(run(one, inp('TIMER_LEFT', undefined, 60_000)).say?.text).toBe('Timer 1 von 5 Minuten: noch 4 Minuten.');
+    expect(run(one, inp('TIMER_LEFT', undefined, 230_500)).say?.text).toBe('Timer 1 von 5 Minuten: noch 1 Minute 10 Sekunden.');
+    expect(run(one, inp('TIMER_STOP')).timers).toEqual([]);
+    const two = run(one, inp('TIMER', 10, 0));
+    expect(run(two, inp('TIMER_LEFT', undefined, 60_000)).say?.text).toBe('Timer 1 von 5 Minuten: noch 4 Minuten. Timer 2 von 10 Minuten: noch 9 Minuten.');
+    const ask = run(two, inp('TIMER_STOP'));
+    expect(ask.timers).toBe(two.timers);
+    expect(ask.say?.text).toBe('Welcher Timer? Sag zum Beispiel «Timer 1 stopp» oder «alle Timer stopp».');
+    expect(run(two, inp('TIMER_STOP', 2)).timers.map((t) => t.no)).toEqual([1]);
+    expect(run(two, inp('TIMER_STOP', 'alle')).timers).toEqual([]);
+    expect(run(two, inp('TIMER_STOP', 'alle')).say?.text).toBe('Alle Timer gestoppt.');
+    unchanged(two, inp('TIMER_STOP', 4));
+    unchanged(self(2), inp('TIMER_STOP'));
+    unchanged(self(2), inp('TIMER_LEFT'));
+  });
+  it('lässt das Rückgängig-Fenster offen', () => {
+    const r = run(self(2), voice('NEXT', undefined, 0));
+    expect(run(r, inp('TIMER', 3, 1500)).undo).not.toBeNull();
+  });
+  it('RESET stoppt alle Timer', () => {
+    expect(run(self(2), inp('TIMER', 3), inp('TIMER', 4), { type: 'RESET', at: T() }).timers).toEqual([]);
+  });
+});
+
+group('v3 Rezeptauswahl (RECIPES / SELECT_RECIPE / choose)', () => {
+  const idx = () => catalog().findIndex((c) => c.id === 'testsuppe') + 1;
+  it('RECIPES aus Übersicht/Ende/Abbruch → choose mit Liste; zurück mit NO/BACK/CLOSE', () => {
+    for (const s0 of [initialState(), finished, cancelled(3)]) {
+      const c = run(s0, inp('RECIPES'));
+      expect(c.mode.kind).toBe('choose');
+      expect(c.say?.text).toMatch(/^Welches Rezept\? 1: Rotes Curry\./);
+      for (const i of ['NO', 'BACK', 'CLOSE', 'CANCEL'] as const) expect(run(c, inp(i)).mode).toBe(s0.mode);
+    }
+  });
+  it('mitten im Kochen abgelehnt (kein Fortschritt geht verloren)', () => {
+    for (const s0 of NO_CHOOSE) for (const e of [inp('RECIPES'), inp('SELECT_RECIPE', 1)]) {
+      const r = run(s0, e);
+      expect(r.mode).toBe(s0.mode);
+      expect(r.recipe).toBe(RECIPE);
+      expect(r.say?.text).toContain('Zuerst das Kochen beenden');
+    }
+  });
+  it('SELECT_RECIPE per Nummer (in choose) oder ID: neues Rezept, Übersicht, alles zurückgesetzt', () => {
+    const c = run(initialState(), inp('RECIPES'));
+    for (const r of [run(c, inp('SELECT_RECIPE', idx())), run(finished, inp('SELECT_RECIPE', 'testsuppe'))]) {
+      expect(r.recipe.id).toBe('testsuppe');
+      expect(d(r)).toBe('start');
+      expect(r.say?.text).toBe('Testsuppe: 2 Schritte, für 2 Personen. Sag «Start», wenn du bereit bist.');
+      expect([r.timers, r.undo, r.quantity, r.list]).toEqual([[], null, null, false]);
+    }
+  });
+  it('neues Rezept gilt für Schritte, Mengen, Hinweise', () => {
+    const r = run(initialState(), inp('SELECT_RECIPE', 'testsuppe'), inp('START'));
+    expect(r.say?.text).toBe('Schritt 1. Wasser kochen.');
+    expect(d(run(r, inp('GOTO', 3)))).toBe('self(1)'); // nur 2 Schritte
+    expect(run(r, inp('QUANTITY', 'salz')).say?.text).toBe('Salz: nach Belieben.');
+    expect(d(run(r, inp('NEXT'), inp('NEXT')))).toBe('finished');
+    expect(hints(run(initialState(), inp('SELECT_RECIPE', 'testsuppe')), 0)).toEqual(['start', 'automatisch', 'wie viel Wasser?']);
+    expect(run(r, { type: 'RESET', at: T() }).recipe.id).toBe('testsuppe'); // Reset = Anfang desselben Rezepts
+  });
+  it('unbekanntes Rezept: abgelehnt bzw. in choose Frage wiederholen', () => {
+    unchanged(initialState(), inp('SELECT_RECIPE', 'gibts-nicht'));
+    const c = run(initialState(), inp('RECIPES'));
+    expect(run(c, inp('SELECT_RECIPE', 99)).mode).toBe(c.mode);
+    expect(run(c, inp('NEXT')).feedback?.text).toContain('Bitte antworte: Welches Rezept?');
+    expect(hints(c, 0)).toEqual(['Rezept 1', 'Rezept 2', 'zurück']);
+    expect(run(c, inp('UNKNOWN')).say?.text).toContain('Welches Rezept?');
   });
 });
