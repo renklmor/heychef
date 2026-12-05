@@ -1,35 +1,46 @@
-# Kochassistent (WIP) – Wizard-of-Oz-Prototyp für sprachgesteuertes Kochen
+# SousVox – sprachgesteuerter Kochassistent
 
-Sprachbasierte, berührungsfreie Rezeptbedienung für die Küche: Wer mit nassen oder schmutzigen
-Händen kocht, navigiert per Sprache durch die Schritte, fragt Mengen ab und startet Timer.
-Für Usability-Tests übernimmt ein Teammitglied die Spracherkennung (Wizard-of-Oz). Tablet und
-Wizard-Steuerpult sind über einen kleinen Node-Server live synchronisiert.
+**Sous**-Chef + **Vox** (lat. «Stimme»): Rezepte freihändig durchgehen. Wer mit nassen oder
+schmutzigen Händen kocht, steuert die Schritte per Sprache («weiter», «zurück», «nochmal»),
+fragt Mengen ab («wie viel Kokosmilch?»), startet Küchentimer («Timer 10 Minuten») und wählt
+Rezepte («Linsensuppe kochen»). Jede Sprachfunktion ist gleichwertig auch per Touch und
+Tastatur erreichbar.
 
-Medium-Fidelity-Prototyp aus dem Modul *Natural User Interfaces* (ZHAW, Design Lab 3, 2026).
+Medium-Fidelity-Prototyp aus dem Modul *Natural User Interfaces* (ZHAW, Bachelor Informatik,
+HS 2026), entstanden vom **22. November bis 2. Dezember 2026**. Konzept, Dialogskript und
+Usability-Tests im Team. Den Code des Prototyps habe ich geschrieben.
+
+**Zwei Betriebsarten**
+
+- **Wizard-of-Oz (für Usability-Tests):** Ein Teammitglied spielt die Spracherkennung und löst die
+  Befehle an einem versteckten Steuerpult aus. So lässt sich die Interaktion testen, bevor
+  eine echte Erkennung zuverlässig genug ist. Fehler, Lärm und langsame Antworten lassen sich
+  gezielt einspielen.
+- **Mikrofon-Modus (für Demos):** Die App hört selbst zu (Web Speech API, Schlüsselwörter auf
+  Deutsch) und ignoriert dabei ihre eigene Sprachausgabe.
 
 **Highlights**
 
-- **React 19 + TypeScript + Vite**, Node-Server mit WebSockets (`ws`), läuft ohne Build-Schritt direkt als TypeScript
-- **Zentrale Zustandsmaschine** als reiner Reducer (`src/logic/machine.ts`), Server ist die einzige Quelle der Wahrheit
-- **Tests:** über 100 Unit-Tests für Reducer und Server (Vitest) plus End-to-End-Lauf aller Testaufgaben (T1–T6) per Sprache, Touch und Tastatur im headless Chrome
-- **Barrierefreiheit:** vollständig per Tastatur bedienbar, mit VoiceOver-Unterstützung, respektiert «Bewegung reduzieren»
-- **PWA:** offlinefähig per Service Worker, Bildschirm bleibt dank Wake Lock an
-- Session-Logs als CSV für die Auswertung der Tests
+- **React 19 + TypeScript + Vite**, Node-Server mit WebSockets (`ws`), der direkt als TypeScript läuft
+- **Eine Zustandsmaschine für alles:** ein reiner Reducer (`src/logic/machine.ts`), den Server, Tablet
+  und Wizard gemeinsam nutzen. Der Server ist die einzige Quelle der Wahrheit.
+- **Mehrere Rezepte und Rezept-Import** per Link (schema.org/JSON-LD, mit SSRF-Schutz), eingefügtem
+  Seitenquelltext oder eigenem JSON
+- **Bis zu 5 Küchentimer gleichzeitig**, Zutatenliste per Sprache, Führungsmodus «Automatisch»
+- **Tests:** 177 Unit-Tests (Vitest: Reducer, Schlüsselwörter, Rezepte, Server per WebSocket) und ein
+  End-to-End-Lauf aller Testaufgaben T1–T6 je per Sprache, Touch und Tastatur im headless Chrome (92/92)
+- **Barrierefreiheit:** vollständig per Tastatur bedienbar, jede Sprachausgabe auch als Text,
+  VoiceOver-Unterstützung, Farben nach WCAG AA, respektiert «Bewegung reduzieren»
+- **PWA:** offlinefähige App-Hülle per Service Worker, Bildschirm bleibt dank Wake Lock an
+- Session-Logs als JSON und CSV für die Auswertung der Tests (keine Audioaufnahmen, keine Namen)
 
-Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung: bewusst schlank für den Test.
-
-| Ansicht | Gerät | URL |
-|---|---|---|
-| `/tablet` | Tablet quer (Testperson) | `http(s)://<laptop-ip>:5173/tablet` |
-| `/wizard` | Laptop (für die Testperson nicht sichtbar) | `http(s)://localhost:5173/wizard` |
-
-Checkliste des Teams vor den Tests: **[CHECKLISTE.md](CHECKLISTE.md)**.
+Kein Login, keine Datenbank, keine Cloud: bewusst schlank für den Test.
 
 ## Screenshots
 
 | Tablet (Testperson) | Wizard-Steuerpult (Laptop) |
 |---|---|
-| ![Tablet-Ansicht: Schritt 2 von 7 mit Zutaten und Steuerleiste](docs/screenshot-tablet.png) | ![Wizard: Intent-Tasten, Schrittwahl, Mengenabfragen, Testsitzung](docs/screenshot-wizard.png) |
+| ![Tablet-Ansicht: Schritt 2 von 7 mit Zutaten, Timer und Steuerleiste](docs/screenshot-tablet.png) | ![Wizard: Intent-Tasten, Schrittwahl, Mengenabfragen, Timer, Rezeptwahl und Testsitzung](docs/screenshot-wizard.png) |
 
 ## Aufbau
 
@@ -37,61 +48,103 @@ Checkliste des Teams vor den Tests: **[CHECKLISTE.md](CHECKLISTE.md)**.
  Tablet (/tablet)  ◄──WebSocket──►  Node-Server  ◄──WebSocket──►  Wizard (/wizard)
   zeigt state an                    hält state,                     sendet Intents
   liest vor (TTS)                   wendet Reducer an,              («weiter», «wie viel …?»)
-                                    Uhr/Timer, CSV-Log
+  hört zu (Mikrofon-Modus)          Uhr/Timer, Rezepte, Log
 ```
 
-- **Eine Zustandsmaschine für alles:** `src/logic/machine.ts` ist ein reiner Reducer
-  `(state, intent) → state`. Server, Tablet und Wizard nutzen denselben Code; der Server ist die
-  einzige Quelle der Wahrheit und verteilt jeden neuen Zustand an alle Clients.
-- **Spracheingabe als Schnittstelle:** `src/speech/types.ts` definiert Ein- und Ausgabe. Heute
-  liefert der Wizard die Intents (`WizardInput`); eine echte Spracherkennung liesse sich später
-  dahinter einhängen, ohne Tablet oder Logik zu ändern.
+- **Zustandsmaschine:** `src/logic/machine.ts` ist ein reiner Reducer `(state, intent) → state`.
+  Jeder neue Zustand wird vom Server an alle Clients verteilt.
+- **Spracheingabe als Schnittstelle:** `src/speech/types.ts` definiert Ein- und Ausgabe. Wizard
+  (`WizardInput`) und echte Erkennung (`WebSpeechInput`) liefern dieselben Intents, Tablet und
+  Logik merken keinen Unterschied.
 - **Darstellung getrennt vom Zustand:** `TabletView.tsx` ist rein (Props → JSX), `Tablet.tsx`
   kümmert sich um Sync, Tastatur, Ton und Wake Lock.
 
 ```
 docs/plan/                 Systemplan (Übergangstabelle = Spezifikation)
 src/main.tsx               Routen /tablet, /wizard (und /mockup nur im Dev-Modus)
-src/styles.css             alle Styles (Farben WCAG AA)
-src/logic/machine.ts       Zustandsmaschine (reiner Reducer) – von Tablet, Wizard und Server genutzt
-src/logic/machine.test.ts  Tests: jede Intent-Zeile, jede Regel, jeder Grenzfall
+src/logic/machine.ts       Zustandsmaschine (reiner Reducer) + machine.test.ts
+src/logic/recipe.ts        Rezept-Typ, Prüfung, Bibliothek, Import (JSON / JSON-LD / Seitenquelltext) + recipe.test.ts
+src/logic/keywords.ts      Schlüsselwörter → Intent (Mikrofon-Modus) + keywords.test.ts
 src/config.ts              alle Zeiten
-src/data/recipe.json       Rezept (Beispiel)
+src/data/recipe.json       Standardrezept «Rotes Curry» (Grundlage der Testaufgaben T1–T6)
+recipes/                   weitere Rezepte, je eine JSON-Datei (auch Importe)
 src/sync.ts                WebSocket-Verbindung zum Server
-src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput), SpeechOutput (BrowserTTS)
-src/tablet/Tablet.tsx      Tablet: Sync, Ton, Tasten, Wake Lock
-src/tablet/TabletView.tsx  Tablet-Darstellung (rein, Props → JSX)
-src/tablet/Mockup.tsx      feste Zustände für /mockup?s=1..6
+src/speech/                SpeechInput (WizardInput, WebSpeechInput), SpeechOutput (BrowserTTS)
+src/tablet/                Tablet: Tablet.tsx (Sync, Ton, Tasten, Wake Lock), TabletView.tsx (Darstellung)
 src/wizard/Wizard.tsx      Wizard-Steuerpult
 server/index.ts            HTTP(S) + WebSocket, Zustand, Verarbeitung, Störungen, Uhr, Log
+server/recipes.ts          Rezeptordner laden/speichern, Import per Link (mit SSRF-Schutz)
 server/server.test.ts      startet den Server im Testbetrieb und prüft ihn per WebSocket
 scripts/e2e.mjs            End-to-End T1–T6 × Sprache/Touch/Tastatur (headless Chrome)
-public/                    Manifest, Service Worker, Icons (noise.mp3 selbst ablegen)
+public/                    Manifest, Service Worker, Icons
 ```
 
-## Testen
+## Starten und testen
+
+Voraussetzung: Node.js ≥ 22.18 und Google Chrome.
 
 ```bash
+git clone https://github.com/renklmor/sousvox.git && cd sousvox
 npm install
-npm test                             # Unit-Tests: Reducer (jede Intent-Regel, Grenzfälle) + Server per WebSocket
+npm test                             # 177 Unit-Tests (Vitest)
 npm run build                        # Typprüfung (tsc) + Produktions-Build
 npm start                            # Server starten, dann in einem zweiten Terminal:
-npm run e2e -- http://localhost:5173 # End-to-End: Testaufgaben T1–T6 je per Sprache, Touch und Tastatur (headless Chrome)
+npm run e2e -- http://localhost:5173 # End-to-End: T1–T6 je per Sprache, Touch und Tastatur
 ```
 
-Manuell ausprobieren: `npm start`, dann `http://localhost:5173/tablet` und
-`http://localhost:5173/wizard` in zwei Browserfenstern öffnen und im Wizard «Weiter» drücken.
+Ausprobieren: Nach `npm start` in Chrome `http://localhost:5173/tablet` und
+`http://localhost:5173/wizard` in zwei Fenstern öffnen. Auf dem Tablet «Tippe hier, um zu
+beginnen», dann im Wizard «Weiter» drücken. Oder auf dem Tablet **«🎤 Mit Mikrofon starten»**
+wählen und selbst sprechen (siehe unten).
 
 ---
 
-## 1. Installation und Start
+## Demo auf dem Mac (mit Mikrofon, ohne Tablet)
+
+Für Vorführungen hört die App selbst zu – echte Spracherkennung des Browsers, kein Wizard nötig.
+
+1. `npm start`, dann in **Chrome** `http://localhost:5173/tablet` öffnen – **genau so, mit
+   `localhost`**: Über `http://<IP>:…` blockiert der Browser das Mikrofon (nur `localhost` oder
+   HTTPS gelten als sicher).
+2. **«🎤 Mit Mikrofon starten»** klicken und den Mikrofon-Zugriff erlauben.
+3. Sprechen, z. B. «Start», «weiter», «zurück», «nochmal», «wie viel Kokosmilch?», «wie viel
+   davon?», «Schritt vier», «Pause», «fortsetzen», «automatisch», «ja», «noch nicht», «selbst
+   steuern», «beenden», «nein, zurück». Oben links steht, was die App gehört hat.
+   Ausserdem: «Zutaten» / «was brauche ich?», «schliessen», «Timer» (Dauer des Schritts),
+   «Timer 10 Minuten», «wie lange noch?», «Timer 2 stopp», «alle Timer stopp», «andere Rezepte», «Rezept zwei»,
+   «Linsensuppe kochen» (Rezeptwahl nur in der Übersicht, am Ende oder nach dem Beenden).
+4. Optional in einem zweiten Fenster `http://localhost:5173/wizard` öffnen: Störungen einspielen
+   oder eingreifen, wenn die Erkennung danebenliegt. Wizard-Klicks und Mikrofon wirken beide.
+
+Hinweise:
+- **Warten, bis die App fertig gesprochen hat.** Während der eigenen Sprachausgabe hört sie
+  bewusst nicht zu (sonst versteht sie sich selbst); Dazwischenreden geht deshalb nicht.
+- Die Erkennung kennt nur einfache **Schlüsselwörter** (`src/logic/keywords.ts`), kein echtes
+  Sprachverständnis. Unbekanntes → «Das habe ich nicht verstanden».
+- **Chrome schickt die Audiodaten zur Erkennung an Google**, deshalb braucht es Internet. Für
+  Usability-Tests mit Testpersonen den Wizard-Modus («Tippe hier, um zu beginnen») verwenden
+  oder die Personen vorher informieren. Safari geht teilweise (Diktierfunktion muss aktiv sein),
+  Firefox nicht.
+- Mikrofon blockiert? Chrome: Symbol links in der Adresszeile › Mikrofon › Zulassen.
+  macOS: Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon › Google Chrome einschalten.
+  Windows: Einstellungen › Datenschutz und Sicherheit › Mikrofon › Desktop-Apps Zugriff erlauben.
+- **Kein Internet am Vorführort / Erkennung versagt:** Seite neu laden und «Tippe hier, um zu
+  beginnen» wählen, dann spielt ein Teammitglied im Wizard-Fenster die Erkennung (Wizard-of-Oz).
+- Lange Sätze ohne Befehl (Gespräch im Raum) ignoriert die App; kurze unbekannte Äusserungen
+  beantwortet sie mit «nicht verstanden».
+- Im Log stehen Mikrofon-Eingaben mit `source = mic-voice` und dem erkannten Wortlaut in
+  `transcript`.
+
+---
+
+## 1. Installation und Start im Detail
 
 Voraussetzung: Node.js ≥ 22.18 (der Server läuft direkt als TypeScript, ohne Build-Schritt).
 
 ```bash
 npm install && npm start     # Testbetrieb: baut die App und startet den Server
 npm run dev                  # Entwicklung mit Hot-Reload (ohne Service Worker)
-npm test                     # Reducer- und Server-Tests (Vitest)
+npm test                     # Reducer-, Schlüsselwort- und Server-Tests (Vitest)
 npm run build                # Typprüfung + Build
 npm run e2e -- http://localhost:5173   # T1–T6 × Sprache/Touch/Tastatur im headless Chrome (Server muss laufen)
 ```
@@ -148,19 +201,43 @@ direkt auflöst.
 | Statusleiste: «Bildschirm: nicht verfügbar» | Ohne HTTPS oder auf älteren iPadOS-Versionen gibt es kein Wake Lock. Dann auf dem iPad Einstellungen › Anzeige & Helligkeit › Automatische Sperre › Nie. |
 | Ein Gerät mit anderer Server-Adresse (z. B. später eine App) | `…/tablet?server=192.168.1.101:5173` öffnen, die Adresse wird gespeichert. |
 
-### Rezept ersetzen
+### Rezepte: Standard, weitere, Import
 
-Alles Inhaltliche steht in `src/data/recipe.json` (aktuell ein **Beispiel**, bitte durch das
-Rezept aus dem Dialogskript ersetzen). Jeder Schritt hat `text`, `durationSec` und
+- **Standardrezept** (für T1–T6): `src/data/recipe.json`. Damit startet der Server immer.
+- **Weitere Rezepte**: je eine JSON-Datei in `recipes/` (gleiches Format, Dateiname = ID), z. B.
+  `recipes/linsensuppe.json`. Der Server lädt den Ordner beim Start; fehlerhafte Dateien werden im
+  Terminal gemeldet und übersprungen. `npm test` prüft alle Dateien im Ordner.
+- **Import im Wizard** (unten «Rezept importieren»): Link zu einer Rezeptseite einfügen (Seiten mit
+  schema.org-Rezept, z. B. Fooby, Swissmilk, Betty Bossi, Chefkoch), oder Seitenquelltext / JSON-LD /
+  eigenes JSON einfügen. Blockiert die Seite den Abruf, die Seite im Browser öffnen, Quelltext
+  (Chrome: Cmd+Alt+U) kopieren und einfügen. Das Rezept landet als neue Datei in `recipes/` (wird nie
+  überschrieben). **Schrittdauer und Zutaten pro Schritt sind geschätzt** – im Tablet prüfen, bei
+  Bedarf die Datei anpassen und den Server neu starten.
+- **Rezept wählen**: Wizard › Testsitzung › «Rezept» (setzt auf die Übersicht zurück), oder auf dem
+  Tablet «Andere Rezepte» / sagen «andere Rezepte», «Rezept zwei», «Linsensuppe kochen».
+  Für Usability-Tests T1–T6 immer «Rotes Curry» – jede Log-Zeile hat die Spalte `recipe`.
+
+Format (Felder ausser `title`, `ingredients`, `steps` optional):
+
+```json
+{ "title": "Linsensuppe", "servings": 4,
+  "ingredients": [{ "id": "linsen", "name": "rote Linsen", "amount": 250, "unit": "g" },
+                  { "id": "salz", "name": "Salz", "amount": null, "unit": "nach Belieben" }],
+  "steps": [{ "text": "Linsen 20 Minuten köcheln.", "durationSec": 1200, "ingredients": ["linsen"] }],
+  "clarifyFallback": ["linsen", "salz"] }
+```
+
+Das Standardrezept `src/data/recipe.json` ist das Beispiel «Rotes Curry», auf dem die Testaufgaben T1–T6 beruhen. Jeder Schritt hat `text`, `durationSec` und
 `ingredients` (IDs aus der Zutatenliste). `clarifyFallback` sind die Zutaten, die «Wie viel
 davon?» ausserhalb eines Schritts anbietet. `npm test` prüft, dass Kokosmilch und Currypaste
 vorhanden sind und es mindestens 7 Schritte gibt.
 
 ### Zeiten anpassen
 
-`src/config.ts`: Verarbeitungszeit einer Wizard-Eingabe (1 s, «langsam» 3 s), Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
+`src/config.ts`: Verarbeitungszeit einer Wizard-Eingabe (1 s, «langsam» 3 s, Mikrofon 0,3 s), Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
 «Noch nicht» (20 s), Verkürzungsfaktor der Schrittdauer (`TIME_FACTOR = 0.1`, also läuft ein
-10-Minuten-Schritt im Test 60 s), geschätzte Vorlesedauer pro Zeichen.
+10-Minuten-Schritt im Test 60 s), geschätzte Vorlesedauer pro Zeichen, längster Timer (180 Min.),
+Anzeigedauer des Timer-Alarms (15 s).
 
 ---
 
@@ -184,7 +261,7 @@ vorhanden sind und es mindestens 7 Schritte gibt.
    - **Notiz:** Äusserung ohne passende Regel? Unten links eine Notiz erfassen. Sie hängt am
      letzten Log-Eintrag (während «verarbeitet» ist das Feld kurz gesperrt, damit sie am richtigen
      Eintrag landet).
-6. **Störungen** (wirken nur auf Wizard-Eingaben, also «Sprache»; Touch und Tastatur bleiben
+6. **Störungen** (wirken nur auf Spracheingaben – Wizard-Klicks und Mikrofon; Touch und Tastatur bleiben
    unbeeinflusst, damit jede Aufgabe lösbar bleibt):
    - *Erkennungsfehler einspielen*: Das nächste «weiter» wird zu «wiederholen».
      Das Tablet zeigt schon «Gehört: «wiederholen»», im Log steht `injected: true`.
@@ -200,7 +277,7 @@ vorhanden sind und es mindestens 7 Schritte gibt.
 
 Testaufgaben im Überblick: T1 Schritt 1→4 mit eingespieltem Fehler und Korrektur · T2 Mengen
 Kokosmilch/Currypaste · T3 Lärm-Modus → Touch-Hinweis → Touch-Weiter · T4 Pause und Fortsetzen
-· T5 Führ mich → bestätigen → Selbst steuern · T6 Beenden mit Nein/Ja.
+· T5 Automatisch → bestätigen → Selbst steuern · T6 Beenden mit Nein/Ja.
 
 **Annahme:** Die Steuerung ist nicht technisch geschützt (kein Login). Wer im selben Netz die
 Wizard-Adresse kennt, kann steuern – deshalb im eigenen Hotspot testen.
@@ -208,16 +285,18 @@ Wizard-Adresse kennt, kann steuern – deshalb im eigenen Hotspot testen.
 ### Log-Format
 
 Pro Ereignis: `time`, `participant`, `task`, `event`, `source`, `requested`, `intent`, `arg`,
-`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`.
+`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`, `transcript`, `recipe`.
 
 | Feld | Inhalt |
 |---|---|
 | `event` | `heard` (Wizard-Klick), `executed` (nach der Verarbeitung), `input` (Touch/Tastatur), `dropped` (Wizard-Klick während Verarbeitung), `discarded` (wartende Wizard-Eingabe durch Touch verworfen), `tick` (Führungsmodus), `control` (Sitzung, Störungen), `note` |
-| `source` | `wizard-voice` / `touch` / `keyboard`, dazu `system` (Führungsmodus-Uhr) und `wizard` (Steuerung) |
+| `source` | `wizard-voice` / `mic-voice` (echtes Mikrofon) / `touch` / `keyboard`, dazu `system` (Führungsmodus-Uhr) und `wizard` (Steuerung) |
 | `requested` / `intent` | was ausgelöst wurde / was angewendet wurde (z. B. `NEXT` → `REPEAT` bei Erkennungsfehler, `UNKNOWN` bei Lärm) |
 | `before` / `after` | Zustand vorher/nachher, z. B. `self(3)`, `guided(4,proposing)` |
 | `delayMs` | Verarbeitungszeit (1000 / 3000) bei `heard` und `executed`, sonst 0 |
 | `note` | Freitext-Notiz des Wizards |
+| `transcript` | nur Mikrofon: was die Spracherkennung wörtlich verstanden hat |
+| `recipe` | ID des Rezepts (z. B. `rotes-curry`); `control` mit `RECIPE` = Wizard hat gewechselt, `IMPORT` = Rezept importiert |
 
 Keine Audioaufnahmen, keine Namen. Enter auf einem fokussierten Button zählt als `keyboard`,
 nicht als `touch`.
@@ -228,7 +307,7 @@ nicht als `touch`.
 
 | Bereich | Status | Bemerkung |
 |---|---|---|
-| Spracherkennung | **simuliert** | Wizard löst Intents aus. Keine echte Erkennung eingebaut (Schnittstelle `SpeechInput` bleibt für später). |
+| Spracherkennung | **simuliert** (Standard) / **echt, einfach** (Mikrofon-Modus) | Im Test löst der Wizard Intents aus. Mikrofon-Modus: Web Speech API (Chrome → Google), nur Schlüsselwörter, `de-CH` (Rückfall `de-DE`), hört während der eigenen Ausgabe nicht zu. |
 | Erkennungsfehler, Lärm, langsame Antwort | **simuliert** | auf Knopfdruck im Wizard |
 | Verarbeitungszeit, «verarbeitet …» | **simuliert** | feste 1 s (bzw. 3 s) nach jedem Wizard-Klick; «hört zu / spricht / pausiert» sind aus dem Zustand abgeleitet |
 | Rückfrage «Welche Zutat?» | **simuliert** | Wizard entscheidet, dass die Äusserung mehrdeutig war (W) |
@@ -239,10 +318,14 @@ nicht als `touch`.
 | Schrittdauer | **verkürzt** | `TIME_FACTOR` in `src/config.ts` |
 | PWA / Offline | **umgesetzt (nur HTTPS)** | App-Hülle wird gecacht, ohne Laptop-Server ist die App aber nicht bedienbar |
 | Bildschirm bleibt an | **umgesetzt, falls verfügbar** | Screen Wake Lock API; Status in der Statusleiste |
+| Befehl «Automatisch» (Führungsmodus) | **umgesetzt** | ersetzt «führ mich», das die Erkennung oft als «für mich» verstand; «führ mich» und «für mich» (allein) gelten weiterhin |
 | Weckwort («Hey …») | nicht umgesetzt | |
 | Dialekterkennung (Schweizerdeutsch) | nicht umgesetzt | |
-| Timer-Funktionen («Stell einen Timer») | nicht umgesetzt | Der Countdown im Führungsmodus ist kein Küchentimer |
-| Mehrere Rezepte, Portionen umrechnen | nicht umgesetzt | |
+| Küchentimer («Timer 10 Minuten», «Timer» = Schrittdauer) | **umgesetzt** | bis zu 5 Timer gleichzeitig, nummeriert («Timer 2 stopp», «alle Timer stopp»; ohne Nummer nur bei einem Timer), laufen auch in Pause weiter; Alarm gesprochen + 15 s sichtbar. «Timer» ohne Minuten nutzt die Schrittdauer × `TIME_FACTOR` |
+| Zutatenliste per Sprache | **umgesetzt** | «Zutaten» öffnet und liest die Zutaten des Schritts vor, «schliessen» schliesst |
+| Mehrere Rezepte, Rezeptwahl per Sprache/Touch/Wizard | **umgesetzt** | nur aus Übersicht, Ende, Abbruch (nie mitten im Kochen) |
+| Rezept-Import (Link, JSON-LD, Seitenquelltext, eigenes JSON) | **umgesetzt, Schätzung** | Schrittdauer und Zutaten pro Schritt werden aus dem Text geschätzt – nach dem Import prüfen |
+| Portionen umrechnen | nicht umgesetzt | bewusst weggelassen (Council: Rechnen, keine Interaktion; ändert alle Mengen) |
 | Unterbrechen der Sprachausgabe durch Sprechen (Barge-in) | nicht umgesetzt | eine neue Eingabe (Wizard, Touch, Tastatur) bricht die laufende Ausgabe aber ab |
 | Native App (Capacitor) | nicht umgesetzt | siehe Abschnitt 6 |
 
@@ -258,8 +341,10 @@ nicht als `touch`.
 | ← | Zurück |
 | Leertaste | Pause / Fortsetzen |
 | R | Wiederholen |
-| F | Führ mich / Selbst steuern |
+| F | Automatisch / Selbst steuern |
 | Z | Zutatenliste ein/aus |
+| T | Timer für den Schritt starten / stoppen (weitere Timer: Buttons in der Statusleiste) |
+| A | Andere Rezepte (Übersicht, Ende, Abbruch); in der Auswahl 1–9 = Rezept |
 | U | Rückgängig (5 s nach Schrittwechsel per Sprache) |
 | J / N | Ja / Nein (Beenden-Rückfrage, «Bereit für Schritt X?») |
 | Esc | Beenden (in einer Rückfrage: Nein) |
@@ -274,13 +359,17 @@ Jeder Button zeigt seine Taste. Was man sagen kann, steht in der Zeile «So kann
 | → | Weiter | ← | Zurück |
 | R | Wiederholen | T | Start |
 | P | Pause | F | Fortsetzen |
-| G | Führ mich | S | Selbst steuern |
+| G | Automatisch | S | Selbst steuern |
 | N | Noch nicht | C | Beenden |
 | J | Ja | K | Nein |
 | U | Nein, zurück (Rückgängig) | X | **Nicht verstanden** |
-| W | Wie viel davon? (Rückfrage) | 1–9 | Geh zu Schritt n |
+| W | Wie viel davon? (Rückfrage) | 1–9 | Geh zu Schritt n (in der Rezeptauswahl: Rezept n) |
+| Z | Zutaten | Q | Schliessen |
+| M | Timer (Schrittdauer) | O | Timer stopp |
+| L | Wie lange noch? | A | Andere Rezepte |
 
-Mengenabfragen über die Zutaten-Buttons. Kürzel sind inaktiv, solange das Notizfeld fokussiert ist.
+Mengenabfragen über die Zutaten-Buttons, Timer 1/5/10/20 Min. und Rezeptwahl («1: Rotes Curry» …)
+über Buttons. Kürzel sind inaktiv, solange ein Eingabefeld fokussiert ist.
 
 ---
 
@@ -390,5 +479,3 @@ Nötige Schritte:
 4. Berechtigungen: `NSMicrophoneUsageDescription` und `NSSpeechRecognitionUsageDescription` in
    `Info.plist`, `RECORD_AUDIO` in `AndroidManifest.xml`. Querformat in den Projekteinstellungen.
 5. Den Service Worker in der App nicht registrieren (Dateien liegen ohnehin lokal).
-
----

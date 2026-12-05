@@ -1,7 +1,8 @@
 // Reine Tablet-Ansicht: Props → JSX. Wird vom Container (Tablet.tsx) und vom Mockup (/mockup) genutzt.
 import type { MouseEvent } from 'react';
-import { RECIPE, STEP_COUNT, stepOf, ingredient, hints, type Intent, type Mode, type State } from '../logic/machine.ts';
-import { ACK_MS, HINT_MS } from '../config.ts';
+import { stepOf, ingredient, amountText, hints, stepTimerMs, durationWords, type Intent, type Mode, type Recipe, type State } from '../logic/machine.ts';
+import { ACK_MS, ALARM_MS, HINT_MS } from '../config.ts';
+import type { MicState } from '../speech/types.ts';
 
 export type InputSource = 'touch' | 'keyboard';
 export type Act = (intent: Intent, source: InputSource, arg?: string | number) => void;
@@ -22,7 +23,7 @@ function Btn(p: { label: string; voice?: string; keyHint?: string; className?: s
   );
 }
 
-// Der Modus unter Pause und Rückfragen (bestimmt, was «Führ mich»/«Selbst steuern» anzeigt)
+// Der Modus unter Pause und Rückfragen (bestimmt, was «Automatisch»/«Selbst steuern» anzeigt)
 const underlying = (m: Mode): Mode => ('resumeTo' in m ? underlying(m.resumeTo) : m);
 
 // Modus direkt über dem Schritttext (Text + Farbe + Symbol), inkl. Feedforward: was «weiter» jetzt bewirkt.
@@ -37,15 +38,17 @@ function ModeBanner({ mode, now }: { mode: Mode; now: number }) {
   return <p className="mode mode-guided"><b>▶ Ich führe dich</b> <span>{detail}</span></p>;
 }
 
-function IngredientButtons({ ids, act, focusFirst }: { ids: string[]; act: Act; focusFirst?: boolean }) {
+const clock = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+function IngredientButtons({ r, ids, act, focusFirst }: { r: Recipe; ids: string[]; act: Act; focusFirst?: boolean }) {
   return (
     <ul className="ingredients">
       {ids.map((id, i) => {
-        const ing = ingredient(id)!;
+        const ing = ingredient(id, r)!;
         return (
           <li key={id}>
             <button type="button" onClick={(e) => act('QUANTITY', sourceOf(e), id)} autoFocus={focusFirst && i === 0}>
-              <span className="btn-label"><strong>{ing.amount} {ing.unit}</strong> {ing.name}</span>
+              <span className="btn-label"><strong>{amountText(ing)}</strong> {ing.name}</span>
             </button>
           </li>
         );
@@ -56,65 +59,95 @@ function IngredientButtons({ ids, act, focusFirst }: { ids: string[]; act: Act; 
 
 export type ViewProps = {
   s: State; now: number; connected: boolean; speaking: boolean; wake: string;
-  showIngredients: boolean; toggleIngredients: () => void; act: Act;
+  mic?: MicState; heard?: string; // nur mit echtem Mikrofon
+  recipeCount?: number; // > 1: Einstieg «Andere Rezepte» anzeigen
+  act: Act;
 };
 
-export function TabletView({ s, now, connected, speaking, wake, showIngredients, toggleIngredients, act }: ViewProps) {
+export function TabletView({ s, now, connected, speaking, wake, mic: micState, heard, recipeCount = 1, act }: ViewProps) {
+  const R = s.recipe;
+  const N = R.steps.length;
   const mode = s.mode;
   const step = stepOf(mode);
   const fb = s.feedback;
-  const fbFresh = fb && (fb.kind === 'progress' ? !!s.pending : now - fb.at < (fb.kind === 'hint' ? HINT_MS : ACK_MS));
+  const fbFresh = fb && (fb.kind === 'progress' ? !!s.pending : now - fb.at < (fb.kind === 'hint' ? HINT_MS : fb.kind === 'alarm' ? ALARM_MS : ACK_MS));
   const polite = fbFresh && (fb.kind === 'progress' || fb.kind === 'ack' || fb.kind === 'info') ? fb.text : '';
-  const assertive = fbFresh && (fb.kind === 'error' || fb.kind === 'hint') ? fb.text : '';
+  const assertive = fbFresh && (fb.kind === 'error' || fb.kind === 'hint' || fb.kind === 'alarm') ? fb.text : '';
+  const alarm = fbFresh && fb.kind === 'alarm' ? fb.text : '';
   const highlight = fbFresh && fb.kind === 'hint';
   const guided = underlying(mode).kind === 'guided';
   const paused = mode.kind === 'paused';
-  const mic = !connected ? 'keine Verbindung' : s.pending ? 'verarbeitet …' : speaking ? 'spricht' : paused ? 'pausiert' : 'hört zu';
+  const micProblem = micState && micState !== 'hört zu' && micState !== 'aus' ? `Mikrofon: ${micState}` : '';
+  const mic = !connected ? 'keine Verbindung' : micProblem || (s.pending ? 'verarbeitet …' : speaking ? 'spricht' : paused ? 'pausiert' : 'hört zu');
   const undoLeft = s.undo ? Math.ceil((s.undo.until - now) / 1000) : 0;
-  const qty = s.quantity && now - s.quantity.at < HINT_MS ? ingredient(s.quantity.id) : undefined;
+  const qty = s.quantity && now - s.quantity.at < HINT_MS ? ingredient(s.quantity.id, R) : undefined;
   const modal = mode.kind === 'confirmCancel' || mode.kind === 'clarify';
   const showStep = step > 0 && mode.kind !== 'finished' && mode.kind !== 'cancelled';
   // Untertitel nur, wenn er etwas sagt, das nicht schon gross dasteht (Schritttext, Quittung)
-  const sub = s.say && now - s.say.at < HINT_MS && !(showStep && s.say.text.includes(RECIPE.steps[step - 1].text))
+  const sub = s.say && now - s.say.at < HINT_MS && !(showStep && s.say.text.includes(R.steps[step - 1].text))
     && s.say.text !== fb?.text ? s.say.text : '';
 
   return (
     <div className={`tablet ${guided ? 'is-guided' : ''}`}>
       <header className="statusbar">
-        <span className={`mic mic-${mic.split(' ')[0]}`}><span aria-hidden="true">🎤</span> {mic}</span>
+        <span className={`mic mic-${micProblem ? 'keine' : mic.split(' ')[0]}`}><span aria-hidden="true">🎤</span> {mic}</span>
+        {heard && <span className="heard" aria-hidden="true">«{heard}»</span>}
         <span className="feedback" role="status" aria-live="polite">{polite}</span>
         <span className="feedback error" role="alert" aria-live="assertive">{assertive}</span>
         {undoLeft > 0 && !modal && (
           <Btn className="undo" label={`Rückgängig (${undoLeft} s)`} voice="«nein, zurück»" keyHint="U" onPress={(src) => act('UNDO', src)} />
         )}
+        {s.timers.map((t) => (
+          <Btn key={t.no} className="timer" label={`⏱ ${s.timers.length > 1 ? `${t.no} · ` : ''}${clock(t.until - now)}`}
+            voice={s.timers.length > 1 ? `«Timer ${t.no} stopp»` : '«Timer stopp»'} onPress={(src) => act('TIMER_STOP', src, t.no)} />
+        ))}
         {wake !== 'aktiv' && <span className="small wake">Bildschirm: {wake}</span>}
       </header>
 
       <main className="content" inert={modal}>
         {mode.kind === 'start' && (
           <section>
-            <p className="step-no">{STEP_COUNT} Schritte · für {RECIPE.servings} Personen</p>
-            <h1 className="step-text">{RECIPE.title}</h1>
-            <IngredientButtons ids={RECIPE.ingredients.map((i) => i.id)} act={act} />
+            <p className="step-no">{N} Schritte · für {R.servings} Personen</p>
+            <h1 className="step-text">{R.title}</h1>
+            <IngredientButtons r={R} ids={R.ingredients.map((i) => i.id)} act={act} />
             <p className="lead">Sag «Start» oder tippe auf Start.</p>
+            {recipeCount > 1 && <Btn label="Andere Rezepte" voice="«andere Rezepte»" keyHint="A" onPress={(src) => act('RECIPES', src)} />}
+          </section>
+        )}
+
+        {mode.kind === 'choose' && (
+          <section aria-labelledby="choose-title">
+            <h1 id="choose-title">Welches Rezept?</h1>
+            <ol className="recipes">
+              {mode.options.map((o, i) => (
+                <li key={o.id}>
+                  <Btn className={o.id === R.id ? 'primary' : ''} label={o.title} voice={`«Rezept ${i + 1}»`} keyHint={i < 9 ? String(i + 1) : undefined}
+                    onPress={(src) => act('SELECT_RECIPE', src, i + 1)} autoFocus={i === 0} />
+                </li>
+              ))}
+            </ol>
+            <Btn label="‹ Zurück" voice="«zurück»" keyHint="Esc" onPress={(src) => act('NO', src)} />
           </section>
         )}
 
         {showStep && (
           <section className={paused ? 'dimmed' : ''}>
             <ModeBanner mode={mode} now={now} />
-            <p className="step-no">Schritt {step} von {STEP_COUNT}</p>
+            <p className="step-no">Schritt {step} von {N}</p>
             <div className="progress" aria-hidden="true">
-              {RECIPE.steps.map((_, i) => <span key={i} className={i < step ? 'done' : ''} />)}
+              {R.steps.map((_, i) => <span key={i} className={i < step ? 'done' : ''} />)}
             </div>
-            <p className="step-text">{RECIPE.steps[step - 1].text}</p>
-            {RECIPE.steps[step - 1].ingredients.length > 0 && <IngredientButtons ids={RECIPE.steps[step - 1].ingredients} act={act} />}
+            <p className="step-text">{R.steps[step - 1].text}</p>
+            {R.steps[step - 1].ingredients.length > 0 && <IngredientButtons r={R} ids={R.steps[step - 1].ingredients} act={act} />}
+            {!s.timers.some((t) => t.label === `für Schritt ${step}`) && (
+              <Btn className="timer-start" label={`⏱ Timer ${durationWords(stepTimerMs(R, step))}`} voice="«Timer»" keyHint="T" onPress={(src) => act('TIMER', src)} />
+            )}
           </section>
         )}
 
         {mode.kind === 'guided' && mode.phase === 'proposing' && (
-          <section className="guide-panel" aria-label="Führungsmodus">
-            <p className="lead">{step >= STEP_COUNT ? 'Bist du mit dem letzten Schritt fertig?' : `Bereit für Schritt ${step + 1}?`}</p>
+          <section className="guide-panel" aria-label="Automatischer Modus">
+            <p className="lead">{step >= N ? 'Bist du mit dem letzten Schritt fertig?' : `Bereit für Schritt ${step + 1}?`}</p>
             <div className="row">
               <Btn className="primary" label="Ja, weiter" voice="«ja»" keyHint="J" onPress={(src) => act('YES', src)} autoFocus />
               <Btn label="Noch nicht" voice="«noch nicht»" keyHint="N" onPress={(src) => act('NOT_YET', src)} />
@@ -132,8 +165,11 @@ export function TabletView({ s, now, connected, speaking, wake, showIngredients,
         {mode.kind === 'finished' && (
           <section>
             <h1>Geschafft! En Guete.</h1>
-            <p className="lead">Das {RECIPE.title} ist fertig.</p>
-            <Btn label="Rezept neu starten" voice="«start»" onPress={(src) => act('START', src)} />
+            <p className="lead">{R.title} ist fertig.</p>
+            <div className="row">
+              <Btn label="Rezept neu starten" voice="«start»" onPress={(src) => act('START', src)} />
+              {recipeCount > 1 && <Btn label="Anderes Rezept" voice="«andere Rezepte»" keyHint="A" onPress={(src) => act('RECIPES', src)} />}
+            </div>
           </section>
         )}
 
@@ -144,13 +180,15 @@ export function TabletView({ s, now, connected, speaking, wake, showIngredients,
           </section>
         )}
 
-        {qty && <aside className="quantity" aria-label="Menge"><strong>{qty.amount} {qty.unit}</strong> {qty.name}</aside>}
+        {qty && <aside className="quantity" aria-label="Menge"><strong>{amountText(qty) || 'nach Belieben'}</strong> {qty.name}</aside>}
 
-        {showIngredients && (
+        {alarm && <aside className="alarm" aria-hidden="true">{alarm}</aside>}
+
+        {s.list && (
           <aside className="overlay-card" aria-label="Alle Zutaten">
             <h2>Zutaten – tippe für die Menge</h2>
-            <IngredientButtons ids={RECIPE.ingredients.map((i) => i.id)} act={act} focusFirst />
-            <button type="button" onClick={toggleIngredients}>Schliessen <kbd>Z</kbd></button>
+            <IngredientButtons r={R} ids={R.ingredients.map((i) => i.id)} act={act} focusFirst />
+            <Btn label="Schliessen" voice="«schliessen»" keyHint="Z" onPress={(src) => act('CLOSE', src)} />
           </aside>
         )}
 
@@ -195,10 +233,10 @@ export function TabletView({ s, now, connected, speaking, wake, showIngredients,
           {paused
             ? <Btn label="Fortsetzen" keyHint="Leer" onPress={(src) => act('RESUME', src)} />
             : <Btn label="Pause" keyHint="Leer" onPress={(src) => act('PAUSE', src)} />}
-          <Btn label="Zutaten" keyHint="Z" onPress={toggleIngredients} />
+          <Btn label="Zutaten" keyHint="Z" onPress={(src) => act(s.list ? 'CLOSE' : 'INGREDIENTS', src)} />
           {guided
             ? <Btn className="guide on" label="Selbst steuern" keyHint="F" onPress={(src) => act('GUIDE_OFF', src)} />
-            : <Btn className="guide" label="Führ mich" voice="sag «führ mich»" keyHint="F" onPress={(src) => act('GUIDE_ON', src)} />}
+            : <Btn className="guide" label="Automatisch" voice="sag «automatisch»" keyHint="F" onPress={(src) => act('GUIDE_ON', src)} />}
           <Btn className="danger" label="Beenden" keyHint="Esc" onPress={(src) => act('CANCEL', src)} />
         </nav>
       </footer>
