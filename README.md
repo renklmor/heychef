@@ -1,8 +1,9 @@
-# Kochstimme – sprachgesteuerter Kochassistent
+# HeyChef – sprachgesteuerter Kochassistent
 
-Rezepte freihändig durchgehen. Wer mit nassen oder schmutzigen Händen kocht, steuert die Schritte
+Rezepte freihändig durchgehen: «Hey Chef, weiter». Wer mit nassen oder schmutzigen Händen kocht, steuert die Schritte
 per Sprache («weiter», «zurück», «nochmal»), fragt Mengen ab («wie viel Kokosmilch?»), startet
-Küchentimer («Timer 10 Minuten») und wählt Rezepte («Linsensuppe kochen»). Jede Sprachfunktion ist
+Küchentimer («Timer 10 Minuten») und wählt Rezepte («Linsensuppe kochen»). Das Weckwort «Hey Chef» darf
+vor jedem Befehl stehen, die Befehle funktionieren aber auch ohne. Jede Sprachfunktion ist
 gleichwertig auch per Touch und Tastatur erreichbar.
 
 Medium-Fidelity-Prototyp aus dem Modul *Natural User Interfaces* (ZHAW, Bachelor Informatik,
@@ -26,7 +27,7 @@ Usability-Tests im Team. Den Code des Prototyps habe ich geschrieben.
 - **Mehrere Rezepte und Rezept-Import** per Link (schema.org/JSON-LD, mit SSRF-Schutz), eingefügtem
   Seitenquelltext oder eigenem JSON
 - **Bis zu 5 Küchentimer gleichzeitig**, Zutatenliste per Sprache, Führungsmodus «Automatisch»
-- **Tests:** 177 Unit-Tests (Vitest: Reducer, Schlüsselwörter, Rezepte, Server per WebSocket) und ein
+- **Tests:** 178 Unit-Tests (Vitest: Reducer, Schlüsselwörter, Rezepte, Server per WebSocket) und ein
   End-to-End-Lauf aller Testaufgaben T1–T6 je per Sprache, Touch und Tastatur im headless Chrome (92/92)
 - **Barrierefreiheit:** vollständig per Tastatur bedienbar, jede Sprachausgabe auch als Text,
   VoiceOver-Unterstützung, Farben nach WCAG AA, respektiert «Bewegung reduzieren»
@@ -83,9 +84,9 @@ public/                    Manifest, Service Worker, Icons
 Voraussetzung: Node.js ≥ 22.18 und Google Chrome.
 
 ```bash
-git clone https://github.com/renklmor/kochstimme.git && cd kochstimme
+git clone https://github.com/renklmor/heychef.git && cd heychef
 npm install
-npm test                             # 177 Unit-Tests (Vitest)
+npm test                             # 178 Unit-Tests (Vitest)
 npm run build                        # Typprüfung (tsc) + Produktions-Build
 npm start                            # Server starten, dann in einem zweiten Terminal:
 npm run e2e -- http://localhost:5173 # End-to-End: T1–T6 je per Sprache, Touch und Tastatur
@@ -151,7 +152,7 @@ npm run e2e -- http://localhost:5173   # T1–T6 × Sprache/Touch/Tastatur im he
 Beim Start gibt der Server die fertigen Adressen aus, inklusive Laptop-IP:
 
 ```
-Kochassistent läuft (Testbetrieb, HTTPS)
+HeyChef läuft (Testbetrieb, HTTPS)
   Wizard (Laptop):  https://localhost:5173/wizard
   Tablet:           https://192.168.1.101:5173/tablet
 ```
@@ -318,7 +319,7 @@ nicht als `touch`.
 | PWA / Offline | **umgesetzt (nur HTTPS)** | App-Hülle wird gecacht, ohne Laptop-Server ist die App aber nicht bedienbar |
 | Bildschirm bleibt an | **umgesetzt, falls verfügbar** | Screen Wake Lock API; Status in der Statusleiste |
 | Befehl «Automatisch» (Führungsmodus) | **umgesetzt** | ersetzt «führ mich», das die Erkennung oft als «für mich» verstand; «führ mich» und «für mich» (allein) gelten weiterhin |
-| Weckwort («Hey …») | nicht umgesetzt | |
+| Weckwort «Hey Chef» | **umgesetzt, optional** | «Hey Chef, weiter» und «weiter» wirken gleich; «Hey Chef» allein wird ignoriert. Kein dauerhaftes Lauschen nur auf das Weckwort |
 | Dialekterkennung (Schweizerdeutsch) | nicht umgesetzt | |
 | Küchentimer («Timer 10 Minuten», «Timer» = Schrittdauer) | **umgesetzt** | bis zu 5 Timer gleichzeitig, nummeriert («Timer 2 stopp», «alle Timer stopp»; ohne Nummer nur bei einem Timer), laufen auch in Pause weiter; Alarm gesprochen + 15 s sichtbar. «Timer» ohne Minuten nutzt die Schrittdauer × `TIME_FACTOR` |
 | Zutatenliste per Sprache | **umgesetzt** | «Zutaten» öffnet und liest die Zutaten des Schritts vor, «schliessen» schliesst |

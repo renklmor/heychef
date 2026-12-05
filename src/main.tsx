@@ -12,7 +12,7 @@ else if (page === '/wizard') root.render(<Wizard />);
 else if (page === '/mockup' && import.meta.env.DEV) root.render(<Mockup />);
 else root.render(
   <main className="chooser">
-    <h1>Kochassistent</h1>
+    <h1>HeyChef</h1>
     <a href="/tablet">Tablet-Ansicht</a>
     <a href="/wizard">Wizard-Steuerpult</a>
   </main>,

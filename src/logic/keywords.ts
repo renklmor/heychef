@@ -15,12 +15,19 @@ const titleIn = (c: CatalogEntry[], t: string) => c.find((e) => wordsRe(e.title.
 
 export type Context = { recipe?: Recipe; catalog?: CatalogEntry[] };
 
+// Weckwort «Hey Chef» darf vor jedem Befehl stehen («Hey Chef, weiter»); Befehle ohne Weckwort gelten weiterhin.
+// Die Erkennung schreibt es auch «Hey Schef», «Hey Jeff» oder zusammen.
+const WAKE = /^(hey|hei|he|hallo|ok|okay) ?(chef|schef|jeff)\b ?/;
+const normalize = (s: string) => s.toLowerCase().replace(/[.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Transkript ohne Weckwort, normalisiert. Leer = nur «Hey Chef» gesagt. */
+export const stripWake = (transcript: string) => normalize(transcript).replace(WAKE, '');
+
 // Schlüsselwörter → Intent für die echte Spracherkennung (Mikrofon). Reihenfolge zählt: spezifisch vor allgemein.
 // shortcut: einfache Wortsuche statt Sprachverständnis – reicht für die Demo; Fehlgriffe korrigiert der Wizard.
 export function matchIntent(transcript: string, ctx: Context = {}): { intent: Intent; arg?: string | number } {
   const recipe = ctx.recipe ?? RECIPE;
   const recipes = ctx.catalog ?? catalog();
-  const t = transcript.toLowerCase().replace(/[.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = stripWake(transcript);
   const has = (re: RegExp) => re.test(t);
   if (has(/nein zurück|rückgängig/)) return { intent: 'UNDO' };
 

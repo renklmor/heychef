@@ -1,6 +1,6 @@
 {
-  "name": "Kochassistent",
-  "short_name": "Kochassistent",
+  "name": "HeyChef",
+  "short_name": "HeyChef",
   "description": "Rezept per Sprache und Touch bedienen (Prototyp ZHAW NUI)",
   "lang": "de-CH",
   "start_url": "/tablet",
