@@ -1,10 +1,9 @@
-# SousVox – sprachgesteuerter Kochassistent
+# Kochstimme – sprachgesteuerter Kochassistent
 
-**Sous**-Chef + **Vox** (lat. «Stimme»): Rezepte freihändig durchgehen. Wer mit nassen oder
-schmutzigen Händen kocht, steuert die Schritte per Sprache («weiter», «zurück», «nochmal»),
-fragt Mengen ab («wie viel Kokosmilch?»), startet Küchentimer («Timer 10 Minuten») und wählt
-Rezepte («Linsensuppe kochen»). Jede Sprachfunktion ist gleichwertig auch per Touch und
-Tastatur erreichbar.
+Rezepte freihändig durchgehen. Wer mit nassen oder schmutzigen Händen kocht, steuert die Schritte
+per Sprache («weiter», «zurück», «nochmal»), fragt Mengen ab («wie viel Kokosmilch?»), startet
+Küchentimer («Timer 10 Minuten») und wählt Rezepte («Linsensuppe kochen»). Jede Sprachfunktion ist
+gleichwertig auch per Touch und Tastatur erreichbar.
 
 Medium-Fidelity-Prototyp aus dem Modul *Natural User Interfaces* (ZHAW, Bachelor Informatik,
 HS 2026), entstanden vom **22. November bis 2. Dezember 2026**. Konzept, Dialogskript und
@@ -84,7 +83,7 @@ public/                    Manifest, Service Worker, Icons
 Voraussetzung: Node.js ≥ 22.18 und Google Chrome.
 
 ```bash
-git clone https://github.com/renklmor/sousvox.git && cd sousvox
+git clone https://github.com/renklmor/kochstimme.git && cd kochstimme
 npm install
 npm test                             # 177 Unit-Tests (Vitest)
 npm run build                        # Typprüfung (tsc) + Produktions-Build
