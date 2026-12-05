@@ -1,4 +1,4 @@
-// Reine Zustandsmaschine des Kochassistenten: (state, event) => state.
+// Reine Zustandsmaschine von HeyChef: (state, event) => state.
 // Kein React, keine Uhr: die Zeit kommt immer im Event (event.at, ms Server-Zeit).
 // Das aktuelle Rezept steht im Zustand (state.recipe); nur SELECT_RECIPE/RECIPES lesen die Rezeptbibliothek.
 // Spezifikation: docs/plan/system-plan.md, Abschnitt 3 (Verweise #n = Punkt in 3.7, [x] = Regel D x).

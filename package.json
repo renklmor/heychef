@@ -1,5 +1,5 @@
 {
-  "name": "kochassistent",
+  "name": "heychef",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18" },

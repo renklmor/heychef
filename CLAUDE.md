@@ -1,4 +1,4 @@
-# Kochassistent – Hinweise für Coding-Agents
+# HeyChef (Kochassistent) – Hinweise für Coding-Agents
 
 Wizard-of-Oz-Prototyp (ZHAW NUI): Tablet-Ansicht `/tablet` + Wizard-Pult `/wizard`, live
 synchronisiert über einen Node-WebSocket-Server. Spracherkennung spielt der Wizard; optionaler

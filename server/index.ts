@@ -252,7 +252,7 @@ function postRecipe(req: http.IncomingMessage, res: http.ServerResponse) {
 let vite: { middlewares: (req: http.IncomingMessage, res: http.ServerResponse) => void } | undefined;
 const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
   if (req.url?.startsWith('/api/log.csv')) {
-    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="kochassistent-log.csv"` });
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="heychef-log.csv"` });
     res.end('﻿' + csv()); // BOM, damit Excel Umlaute richtig liest
     return;
   }
@@ -277,7 +277,7 @@ if (DEV) {
 server.listen(PORT, NO_STATIC ? '127.0.0.1' : '0.0.0.0', () => {
   const proto = tls ? 'https' : 'http';
   const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
-  console.log(`\nKochassistent läuft (${DEV ? 'Entwicklung' : 'Testbetrieb'}, ${tls ? 'HTTPS' : 'HTTP – ohne PWA/Wake Lock auf dem iPad'})`);
+  console.log(`\nHeyChef läuft (${DEV ? 'Entwicklung' : 'Testbetrieb'}, ${tls ? 'HTTPS' : 'HTTP – ohne PWA/Wake Lock auf dem iPad'})`);
   const port = (server.address() as { port: number }).port; // PORT=0 → freier Port (Tests)
   console.log(`  Wizard (Laptop):  ${proto}://localhost:${port}/wizard`);
   for (const ip of ips) console.log(`  Tablet:           ${proto}://${ip}:${port}/tablet`);

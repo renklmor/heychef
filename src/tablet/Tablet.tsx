@@ -1,4 +1,5 @@
 // Tablet-Container: Sync, Sprachausgabe, Tastenkürzel, Wake Lock. Die Darstellung steckt in TabletView.
+import { stripWake } from '../logic/keywords.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSync, useServerNow } from '../sync.ts';
 import { initialState, stepOf, type State } from '../logic/machine.ts';
@@ -58,8 +59,8 @@ export function Tablet() {
     inputRef.current = input;
     input.start((intent, arg, transcript) => {
       setHeard({ text: transcript, at: Date.now() });
-      // Lange Sätze ohne Befehl sind Gespräch im Raum (Demo), kein «nicht verstanden»
-      if (intent === 'UNKNOWN' && transcript.split(' ').length > 6) return;
+      // Lange Sätze ohne Befehl sind Gespräch im Raum (Demo), kein «nicht verstanden»; «Hey Chef» allein wartet auf den Befehl
+      if (intent === 'UNKNOWN' && (transcript.split(' ').length > 6 || !stripWake(transcript))) return;
       sendRef.current({ type: 'input', intent, arg, source: 'mic-voice', transcript });
     }, { onState: setMicState, onInterim: (text) => setHeard({ text, at: Date.now() }) });
     input.setMuted?.(speakingRef.current); // spricht die App gerade (z. B. Start-Ton), erst danach zuhören
@@ -112,7 +113,7 @@ export function Tablet() {
   if (!ready) {
     return (
       <main className="tablet splash">
-        <h1>Kochassistent</h1>
+        <h1>HeyChef</h1>
         <p>{s.recipe.title}</p>
         <button type="button" className="primary big" autoFocus onClick={() => { tts.speak(' '); setReady(true); }}>
           Tippe hier, um zu beginnen

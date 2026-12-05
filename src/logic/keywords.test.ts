@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { matchIntent } from './keywords.ts';
+import { matchIntent, stripWake } from './keywords.ts';
 import type { CatalogEntry } from './recipe.ts';
 
 it.each([
@@ -14,6 +14,18 @@ it.each([
   ['Führe mich durch', 'GUIDE_ON'], ['Wie viele Minuten noch?', 'UNKNOWN'], ['Was ist der Preis?', 'UNKNOWN'],
   ['Ich nehme heute die Zwiebel', 'UNKNOWN'], ['Ja, weiter', 'NEXT'],
 ])('%s → %s', (text, intent) => expect(matchIntent(text).intent).toBe(intent));
+
+it('Weckwort «Hey Chef» vor dem Befehl', () => {
+  expect(matchIntent('Hey Chef, weiter').intent).toBe('NEXT');
+  expect(matchIntent('hey chef wie viel Kokosmilch?')).toEqual({ intent: 'QUANTITY', arg: 'kokosmilch' });
+  expect(matchIntent('Hey Schef Timer 10 Minuten')).toEqual({ intent: 'TIMER', arg: 10 });
+  expect(matchIntent('Hey Jeff, Schritt vier')).toEqual({ intent: 'GOTO', arg: 4 });
+  expect(matchIntent('HeyChef nochmal').intent).toBe('REPEAT');
+  expect(matchIntent('Okay Chef, ja').intent).toBe('YES'); // Weckwort weg, dann zählt «ja» am Anfang
+  expect(matchIntent('Hey Chef').intent).toBe('UNKNOWN');
+  expect(stripWake('Hey Chef!')).toBe('');
+  expect(stripWake('Der Chef kocht')).toBe('der chef kocht'); // nur am Anfang
+});
 
 it('Schrittnummer, auch als Wort; ausserhalb des Rezepts UNKNOWN', () => {
   expect(matchIntent('Geh zu Schritt 4')).toEqual({ intent: 'GOTO', arg: 4 });

@@ -71,7 +71,7 @@ export function fetchPage(url: string, redirects = FETCH_LIMITS.redirects): Prom
     const req = get(u, {
       lookup: safeLookup as unknown as typeof dns.lookup,
       timeout: FETCH_LIMITS.timeoutMs,
-      headers: { 'User-Agent': 'Mozilla/5.0 (Kochassistent-Prototyp)', Accept: 'text/html,application/json,application/ld+json' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (HeyChef-Prototyp)', Accept: 'text/html,application/json,application/ld+json' },
     }, (res) => {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400 && res.headers.location) {
